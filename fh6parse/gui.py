@@ -31,12 +31,14 @@ from .kiosk import (
     machine_display_name,
     mill_from_form_entries,
     parse_gui_paper,
+    format_step_overrides,
     persist_machine_profile,
     preview_cache_stale,
     save_kiosk_values,
     save_model_roots,
     ui_overlay_path,
 )
+from .modelmatch import STEP_EXTENSIONS
 from .modelprep import ModelPrep, cad_status
 from .modelrender import render_available
 from .parser import ParseResult, parse_nc_file
@@ -91,6 +93,7 @@ class ToolReportApp(tk.Tk):
         self._machine_id = cfg.machine_id
         self._machine_var = tk.StringVar()
         self._model_roots = list(cfg.model_roots)
+        self._step_overrides = dict(cfg.step_overrides)
         self._last_nc_dir = cfg.last_nc_dir
         self._paper = tk.StringVar(value=parse_gui_paper(cfg.last_paper))
         self._section_seed = parse_report_sections(cfg.report_sections)
@@ -131,6 +134,8 @@ class ToolReportApp(tk.Tk):
         self.btn_out.pack(side=tk.LEFT, padx=(0, 6))
         self.btn_step = ttk.Button(top, command=self.choose_model_roots)
         self.btn_step.pack(side=tk.LEFT, padx=(0, 6))
+        self.btn_step_file = ttk.Button(top, command=self.choose_step_file)
+        self.btn_step_file.pack(side=tk.LEFT, padx=(0, 6))
         self.out_label = ttk.Label(top, text="")
         self.out_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.rb_lang_pl = ttk.Radiobutton(
@@ -225,6 +230,9 @@ class ToolReportApp(tk.Tk):
         self.file_list = make_file_tree(left, dark=False, rowheight=28)
         self.file_list.pack(fill=tk.BOTH, expand=True)
         self.file_list.bind("<<TreeviewSelect>>", self._on_select)
+        self._file_menu = tk.Menu(self, tearoff=0)
+        self._file_menu.add_command(command=self.choose_step_file)
+        self.file_list.bind("<Button-3>", self._on_file_menu)
         body.add(left, weight=1)
 
         right = ttk.Frame(body)
@@ -297,6 +305,8 @@ class ToolReportApp(tk.Tk):
         self.btn_save_all.config(text=self._tr("save_all"))
         self.btn_out.config(text=self._tr("output_folder"))
         self.btn_step.config(text=self._tr("step_folders"))
+        self.btn_step_file.config(text=self._tr("step_file"))
+        self._file_menu.entryconfig(0, label=self._tr("step_file"))
         if self._out_dir is None:
             self.out_label.config(text=self._tr("save_next_to_nc"))
         else:
@@ -382,6 +392,7 @@ class ToolReportApp(tk.Tk):
             updates["last_nc_dir"] = self._last_nc_dir
         if self._out_dir is not None:
             updates["last_out_dir"] = str(self._out_dir)
+        updates["step_overrides"] = format_step_overrides(self._step_overrides)
         try:
             saved = save_kiosk_values(updates, source=self._cfg_source)
             self._cfg_source = saved
@@ -616,6 +627,7 @@ class ToolReportApp(tk.Tk):
         if self._models is not None:
             self._models.close()
         self._models = ModelPrep(self._model_roots)
+        self._models.set_overrides(self._step_overrides)
         self._enqueue_open_files()
 
     def _enqueue_open_files(self) -> None:
@@ -732,6 +744,61 @@ class ToolReportApp(tk.Tk):
             text=self._tr(
                 "step_folders_status", n=len(roots), cad=cad, name=saved.name
             )
+        )
+
+    def _on_file_menu(self, event: tk.Event) -> None:
+        row = self.file_list.identify_row(event.y)
+        if row:
+            self.file_list.selection_set(row)
+            self.file_list.focus(row)
+            self._on_select()
+        try:
+            self._file_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self._file_menu.grab_release()
+
+    def choose_step_file(self) -> None:
+        selected = self._selected_result()
+        if selected is None:
+            messagebox.showinfo(self._tr("step_file"), self._tr("select_first"))
+            return
+        nc, _result = selected
+        kwargs: dict[str, str] = {}
+        start = nc.parent if nc.parent.is_dir() else None
+        if start is None and self._last_nc_dir:
+            candidate = Path(self._last_nc_dir)
+            if candidate.is_dir():
+                start = candidate
+        if start is not None:
+            kwargs["initialdir"] = str(start)
+        chosen = filedialog.askopenfilename(
+            title=self._tr("choose_step_file"),
+            filetypes=[
+                (self._tr("ft_step"), "*.stp *.STP *.step *.STEP"),
+                (self._tr("ft_all"), "*.*"),
+            ],
+            **kwargs,
+        )
+        if not chosen:
+            return
+        stp = Path(chosen)
+        if not stp.is_file() or stp.suffix.lower() not in STEP_EXTENSIONS:
+            messagebox.showerror(
+                self._tr("step_file"), self._tr("step_file_missing")
+            )
+            return
+        try:
+            nc_key = str(nc.resolve())
+        except OSError:
+            nc_key = str(nc)
+        self._step_overrides[nc_key] = stp
+        if self._models is None:
+            self._start_models()
+        else:
+            self._models.attach_step(nc, stp)
+        self._persist_gui_prefs()
+        self.status.config(
+            text=self._tr("step_file_status", step=stp.name, nc=nc.name)
         )
 
     def open_files(self) -> None:

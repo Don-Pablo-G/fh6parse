@@ -7,8 +7,20 @@ import time
 import unittest
 from pathlib import Path
 
-from fh6parse.kiosk import load_kiosk_config, save_model_roots
-from fh6parse.modelmatch import ModelFile, index_models, pick_model, pick_model_near
+from fh6parse.kiosk import (
+    format_step_overrides,
+    load_kiosk_config,
+    parse_step_overrides,
+    save_model_roots,
+    save_step_overrides,
+)
+from fh6parse.modelmatch import (
+    ModelFile,
+    index_models,
+    model_from_path,
+    pick_model,
+    pick_model_near,
+)
 from fh6parse.modelprep import ModelPrep
 from fh6parse.modelrender import (
     MAX_VIEW_HEIGHT,
@@ -241,6 +253,19 @@ class TestKioskModelRoots(unittest.TestCase):
             cfg = load_kiosk_config(dest)
             self.assertEqual(cfg.model_roots, [cad])
 
+    def test_step_overrides_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            dest = Path(raw) / "fh6parse-kiosk.ini"
+            nc = Path(raw) / "%job%.nc"
+            stp = Path(raw) / "fixture.stp"
+            save_step_overrides({str(nc): stp}, dest)
+            cfg = load_kiosk_config(dest)
+            self.assertEqual(cfg.step_overrides[str(nc)], stp)
+            self.assertEqual(
+                parse_step_overrides(format_step_overrides({str(nc): stp}))[str(nc)],
+                stp,
+            )
+
 
 class TestHtmlStepViews(unittest.TestCase):
     def test_print_html_embeds_png_near_top(self) -> None:
@@ -422,6 +447,38 @@ class TestModelPrepDoesNotBlock(unittest.TestCase):
                 self.assertFalse(prep.is_ready(nc))
             finally:
                 prep.close()
+
+    def test_attach_step_overrides_name_mismatch(self) -> None:
+        from fh6parse.partid import identity_from_nc_path
+
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            nc = root / "part.nc"
+            stp = root / "unrelated_fixture.stp"
+            nc.write_text("%\nO1 (PART99)\nT1 M6\nM30\n", encoding="utf-8")
+            stp.write_text("ISO-10303", encoding="utf-8")
+            prep = ModelPrep([])
+            try:
+                prep.set_files([nc])
+                prep.attach_step(nc, stp)
+                self.assertEqual(prep.attached_step(nc).resolve(), stp.resolve())
+                key = str(nc.resolve())
+                ident = identity_from_nc_path(nc)
+                chosen = prep._chosen_model(nc, [], key, ident)
+                assert chosen is not None
+                self.assertEqual(chosen.path.resolve(), stp.resolve())
+                miss = pick_model_near(ident, nc, [])
+                self.assertIsNone(miss)
+            finally:
+                prep.close()
+
+    def test_manual_step_allows_empty_stem_id(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            stp = Path(raw) / "---.stp"
+            stp.write_text("ISO-10303", encoding="utf-8")
+            model = model_from_path(stp)
+            assert model is not None
+            self.assertEqual(model.path.resolve(), stp.resolve())
 
 
 class TestCadStatus(unittest.TestCase):

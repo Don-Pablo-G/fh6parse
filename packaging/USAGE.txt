@@ -77,6 +77,8 @@ preview, then Print A4 or Print 80 mm (paper size only — same ticks).
   80 mm:  thermal printer, 80 mm paper, 100%, do not fit to A4
   STEP views: click STEP folders… and pick the company .stp/.step share
   (several folders allowed; saved in fh6parse-kiosk.ini next to the exe).
+  If autosearch still shows no STEP, select the NC and Point to STEP…
+  (or right-click the file) and pick the .stp; that pairing is remembered.
   A wireframe 3D cube appears when the stacked isometrics are ready. The
   chip next to it (kiosk) / status extra (GUI) says why a cube is missing:
   searching…, rendering…, no STEP, Z: off (company share down), or no CAD. The same

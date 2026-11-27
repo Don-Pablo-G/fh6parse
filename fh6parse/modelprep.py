@@ -6,7 +6,7 @@ from pathlib import Path
 import threading
 import time
 
-from .modelmatch import ModelFile, index_models, is_under, pick_model_near
+from .modelmatch import ModelFile, index_models, is_under, model_from_path, pick_model_near
 from .modelrender import cache_png_path, ensure_cache_path, render_available, render_step_stack
 from .partid import identity_from_nc_path
 
@@ -79,6 +79,7 @@ class ModelPrep:
         self._index_dirty = True
         self._ready: dict[str, Path] = {}
         self._tried: set[str] = set()
+        self._overrides: dict[str, Path] = {}
         self._usb_reads = 0
         self._work_key: str | None = None
         self._work_phase: str = CAD_SEARCHING
@@ -159,6 +160,46 @@ class ModelPrep:
             self._tried.discard(key)
             if self._work_key == key:
                 self._work_key = None
+        self._wake.set()
+
+    def attach_step(self, nc: Path, stp: Path) -> None:
+        """Pin this STEP to the NC. Wins over name autosearch. Limits not involved."""
+        try:
+            key = str(nc.resolve())
+        except OSError:
+            return
+        with self._lock:
+            self._overrides[key] = Path(stp)
+            self._ready.pop(key, None)
+            self._tried.discard(key)
+            if self._work_key == key:
+                self._work_key = None
+        self._wake.set()
+
+    def attached_step(self, nc: Path) -> Path | None:
+        try:
+            key = str(nc.resolve())
+        except OSError:
+            return None
+        with self._lock:
+            path = self._overrides.get(key)
+        if path is None or not path.is_file():
+            return None
+        return path
+
+    def set_overrides(self, mapping: dict[str, Path] | None) -> None:
+        """Replace pinned NC→STEP pairs (resolved NC path keys)."""
+        cleaned: dict[str, Path] = {}
+        for raw_nc, raw_stp in (mapping or {}).items():
+            nc = str(raw_nc).strip()
+            if not nc:
+                continue
+            cleaned[nc] = Path(raw_stp)
+        with self._lock:
+            self._overrides = cleaned
+            for key in cleaned:
+                self._ready.pop(key, None)
+                self._tried.discard(key)
         self._wake.set()
 
     def _set_work(self, key: str | None, phase: str = CAD_SEARCHING) -> None:
@@ -247,10 +288,7 @@ class ModelPrep:
             ident = identity_from_nc_path(nc)
         except OSError:
             return
-        if not ident.base:
-            self._mark_tried(key)
-            return
-        chosen = pick_model_near(ident, nc, models)
+        chosen = self._chosen_model(nc, models, key, ident)
         if chosen is None:
             self._mark_tried(key)
             return
@@ -273,6 +311,21 @@ class ModelPrep:
         with self._lock:
             self._ready[key] = dest
             self._tried.add(key)
+
+    def _chosen_model(
+        self,
+        nc: Path,
+        models: list[ModelFile],
+        key: str,
+        ident,
+    ) -> ModelFile | None:
+        with self._lock:
+            over = self._overrides.get(key)
+        if over is not None:
+            return model_from_path(over)
+        if not ident.base:
+            return None
+        return pick_model_near(ident, nc, models)
 
     def _mark_tried(self, key: str) -> None:
         with self._lock:

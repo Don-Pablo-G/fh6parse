@@ -51,17 +51,27 @@ def iter_step_files(roots: list[Path]) -> list[Path]:
     return found
 
 
+def model_from_path(path: Path) -> ModelFile | None:
+    """One STEP file as a ModelFile. Empty stem is allowed (manual pick)."""
+    path = Path(path)
+    if path.suffix.lower() not in STEP_EXTENSIONS:
+        return None
+    try:
+        if not path.is_file():
+            return None
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    return ModelFile(path=path, identity=parse_model_stem(path.stem), mtime=mtime)
+
+
 def index_models(roots: list[Path]) -> list[ModelFile]:
     out: list[ModelFile] = []
     for path in iter_step_files(roots):
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
+        model = model_from_path(path)
+        if model is None or not model.identity.base:
             continue
-        ident = parse_model_stem(path.stem)
-        if not ident.base:
-            continue
-        out.append(ModelFile(path=path, identity=ident, mtime=mtime))
+        out.append(model)
     return out
 
 

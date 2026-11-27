@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import configparser
+import json
 import os
 import re
 import subprocess
@@ -295,6 +296,7 @@ class KioskConfig:
     last_nc_dir: str = ""
     last_out_dir: str = ""
     last_paper: str = PAPER_A4
+    step_overrides: dict[str, Path] = field(default_factory=dict)
     report_sections: str = ""
     report_load: str = ""
     report_set: str = ""
@@ -711,6 +713,52 @@ def save_model_roots(roots: list[Path], dest: Path | None = None) -> Path:
     )
 
 
+def format_step_overrides(mapping: dict[str, Path] | dict[str, str] | None) -> str:
+    """JSON list of [nc, stp] pairs. %% so ConfigParser interpolation stays quiet."""
+    rows: list[list[str]] = []
+    for nc, stp in (mapping or {}).items():
+        key = str(nc).strip()
+        value = str(stp).strip()
+        if key and value:
+            rows.append([key, value])
+    return json.dumps(rows, ensure_ascii=True).replace("%", "%%")
+
+
+def parse_step_overrides(raw: str | None) -> dict[str, Path]:
+    text = (raw or "").strip()
+    if not text:
+        return {}
+    text = text.replace("%%", "%")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return {}
+    out: dict[str, Path] = {}
+    if not isinstance(data, list):
+        return out
+    for item in data:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            continue
+        nc = str(item[0]).strip()
+        stp = str(item[1]).strip()
+        if nc and stp:
+            out[nc] = Path(stp)
+    return out
+
+
+def save_step_overrides(
+    mapping: dict[str, Path] | dict[str, str],
+    dest: Path | None = None,
+    *,
+    source: Path | None = None,
+) -> Path:
+    return save_kiosk_values(
+        {"step_overrides": format_step_overrides(mapping)},
+        dest,
+        source=source,
+    )
+
+
 def save_machine_profile(
     mill: MachineProfile,
     dest: Path | None = None,
@@ -833,6 +881,13 @@ def _apply_gui_memory(cfg: KioskConfig, src: configparser.SectionProxy) -> None:
         raw = src.get(key, fallback="").strip()
         if raw:
             setattr(cfg, key, parse_report_sections(raw).to_csv())
+    try:
+        over_raw = src.get("step_overrides", fallback="", raw=True)
+    except (configparser.InterpolationError, ValueError):
+        over_raw = ""
+    parsed = parse_step_overrides(over_raw)
+    if parsed:
+        cfg.step_overrides = parsed
 
 
 def _clamp_bcm(value: int) -> int:
