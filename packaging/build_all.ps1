@@ -33,11 +33,11 @@ if (Test-Path "packaging\hardware-archive") {
 
 $winStamped = "fh6parse-$Stamp-windows-x64"
 $winPlain = "fh6parse-$Version-windows-x64"
-Copy-Item -Force "dist\windows\fh6parse.exe" "dist\packages\$winStamped.exe"
-Copy-Item -Force "dist\windows\fh6parse.exe" "dist\packages\$winPlain.exe"
+Copy-Item -Force -LiteralPath "dist\windows\fh6parse.exe" -Destination "dist\packages\$winStamped.exe"
+Copy-Item -Force -LiteralPath "dist\windows\fh6parse.exe" -Destination "dist\packages\$winPlain.exe"
 $zip = Join-Path (Resolve-Path "dist\packages").Path "$winStamped.zip"
-if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive -Path "dist\packages\$winStamped.exe" -DestinationPath $zip
+if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
+Compress-Archive -LiteralPath "dist\packages\$winStamped.exe" -DestinationPath $zip
 
 function Pack-Pi {
     param(

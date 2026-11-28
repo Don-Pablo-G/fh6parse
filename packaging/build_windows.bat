@@ -21,10 +21,10 @@ if "%STAMPED%"=="" (
 )
 
 mkdir dist\packages 2>nul
-copy /Y dist\windows\fh6parse.exe dist\packages\%STAMPED%.exe >nul
-copy /Y dist\windows\fh6parse.exe dist\packages\%PLAIN%.exe >nul
-copy /Y packaging\USAGE.txt dist\packages\USAGE.txt >nul
-copy /Y packaging\fh6parse-kiosk.ini.example dist\packages\fh6parse-kiosk.ini.example >nul
+copy /Y "dist\windows\fh6parse.exe" "dist\packages\%STAMPED%.exe" >nul
+copy /Y "dist\windows\fh6parse.exe" "dist\packages\%PLAIN%.exe" >nul
+copy /Y "packaging\USAGE.txt" "dist\packages\USAGE.txt" >nul
+copy /Y "packaging\fh6parse-kiosk.ini.example" "dist\packages\fh6parse-kiosk.ini.example" >nul
 
 echo Built dist\windows\fh6parse.exe
 echo Packaged dist\packages\%STAMPED%.exe
